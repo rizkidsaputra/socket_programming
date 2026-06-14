@@ -4,8 +4,8 @@ Proyek ini berisi 3 program socket sederhana:
 
 ```text
 Client -> Proxy Server -> Web Server
-   |                         |
-   +------ UDP QoS Ping -----+
+
+HTTP/TCP dan UDP QoS sama-sama lewat proxy.
 ```
 
 ## Isi Folder
@@ -14,8 +14,7 @@ Client -> Proxy Server -> Web Server
 client.py       : client untuk test HTTP, cache, concurrent, UDP, dan 404
 proxy.py        : proxy HTTP dengan cache sederhana
 webserver.py    : web server TCP + echo server UDP
-www/            : file HTML yang dilayani web server
-tubes-jarkom.pdf: spesifikasi tugas
+HTML/           : file HTML yang dilayani web server
 ```
 
 ## Port Default
@@ -24,11 +23,25 @@ tubes-jarkom.pdf: spesifikasi tugas
 Web Server HTTP : 8000
 Web Server UDP  : 9000
 Proxy Server    : 8080
+Proxy UDP       : 9001
 ```
 
 ## Cara Menjalankan
 
 Buka 3 terminal di folder proyek ini.
+
+Jika memakai 3 device berbeda, atur IP seperti ini:
+
+```python
+# client.py
+PROXY_HOST = "IP_PROXY"
+UDP_PROXY_HOST = PROXY_HOST
+
+# proxy.py
+WEB_HOST = "IP_WEB_SERVER"
+```
+
+`UDP_PROXY_HOST` di client mengarah ke proxy karena paket UDP QoS wajib lewat proxy. Port UDP proxy memakai `9001`, lalu proxy meneruskan ke UDP web server port `9000`.
 
 Terminal 1:
 
@@ -54,7 +67,7 @@ HTTP GET:
 
 ```bash
 python client.py http /
-python client.py http /about.html
+python client.py http /qos.html
 ```
 
 Test cache:
@@ -77,33 +90,13 @@ UDP QoS ping:
 python client.py udp 10
 ```
 
+Output UDP menampilkan `Sent`, `Received`, `Loss`, `RTT min/avg/max`, `Jitter`, dan `Throughput`.
+
 Test 404:
 
 ```bash
 python client.py http /file-tidak-ada.html
 ```
-
-## Bagian Kode yang Mudah Dihapus Saat COTS
-
-Di `client.py`:
-
-- Hapus fungsi `test_cache()` jika cache tidak diminta.
-- Hapus fungsi `test_concurrent()` jika multithreading client tidak diminta.
-- Hapus fungsi `udp_ping()` jika UDP/QoS tidak diminta.
-- Hapus menu nomor terkait di fungsi `menu()`.
-- Hapus cabang command terkait di fungsi `main()`.
-
-Di `proxy.py`:
-
-- Hapus fungsi `get_cache()` dan `save_cache()` jika cache tidak diminta.
-- Hapus blok `if method == "GET": ...` di `handle_client()` jika cache tidak diminta.
-- Hapus penanganan `504` jika timeout tidak diminta.
-
-Di `webserver.py`:
-
-- Hapus fungsi `udp_server()` dan baris thread UDP di `main()` jika UDP tidak diminta.
-- Hapus pengecekan method `GET` jika error `405` tidak diminta.
-- Hapus pengecekan path traversal jika hanya diminta demo lokal sederhana.
 
 ## Alur Program
 
@@ -111,9 +104,11 @@ Di `webserver.py`:
 2. Proxy mengecek cache.
 3. Jika cache HIT, proxy langsung membalas client.
 4. Jika cache MISS, proxy meneruskan request ke web server port `8000`.
-5. Web server membaca file dari folder `www`.
+5. Web server membaca file dari folder `HTML`.
 6. Response dikirim kembali ke proxy, lalu ke client.
-7. Untuk UDP, client langsung mengirim ping ke web server port `9000`.
+7. Untuk UDP, client mengirim ping ke proxy port `9001`.
+8. Proxy meneruskan UDP ping ke web server port `9000`.
+9. Web server mengirim echo ke proxy, lalu proxy mengirim balik ke client.
 
 ## Troubleshooting
 
@@ -125,10 +120,11 @@ Jika muncul `Connection refused`:
 
 Jika mendapat `404 Not Found`:
 
-- Pastikan file ada di folder `www`.
-- Contoh path benar: `/about.html`.
+- Pastikan file ada di folder `HTML`.
+- Contoh path benar: `/qos.html`, `/osi.html`, atau `/implementation.html`.
 
 Jika UDP timeout:
 
 - Pastikan `webserver.py` masih berjalan.
-- Pastikan port UDP yang dipakai adalah `9000`.
+- Pastikan client mengirim UDP ke proxy port `9001`.
+- Pastikan proxy meneruskan UDP ke web server port `9000`.

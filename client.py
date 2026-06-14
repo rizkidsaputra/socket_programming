@@ -13,10 +13,10 @@ import threading
 import time
 
 
-PROXY_HOST = "127.0.0.1"
+PROXY_HOST = "192.168.1.80"
 PROXY_PORT = 8080
-UDP_HOST = "127.0.0.1"
-UDP_PORT = 9000
+UDP_PROXY_HOST = PROXY_HOST      # UDP QoS tetap menuju device proxy
+UDP_PROXY_PORT = 9001            # Port UDP di proxy, berbeda dari port UDP web server
 BUFFER = 4096
 
 
@@ -65,7 +65,7 @@ def test_cache(path="/"):
 
 
 def test_concurrent():
-    paths = ["/", "/about.html", "/data.html", "/", "/about.html"]
+    paths = ["/", "/qos.html", "/implementation.html", "/", "/tcpip.html"]
     threads = []
 
     for path in paths:
@@ -78,24 +78,29 @@ def test_concurrent():
 
 
 def udp_ping(count=10):
+    # Client hanya mengirim ping UDP ke proxy.
+    # RTT dihitung dari waktu kirim sampai balasan echo diterima lagi dari proxy.
     client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     client.settimeout(2)
 
     sent = 0
     received = 0
     rtts = []
+    total_bytes = 0
+    test_start = time.time()
 
     for seq in range(1, count + 1):
-        message = f"PING {seq}"
+        message = f"PING {seq} {time.time()}"
         start = time.time()
         sent += 1
 
         try:
-            client.sendto(message.encode(), (UDP_HOST, UDP_PORT))
+            client.sendto(message.encode(), (UDP_PROXY_HOST, UDP_PROXY_PORT))
             data, addr = client.recvfrom(BUFFER)
             rtt = (time.time() - start) * 1000
             received += 1
             rtts.append(rtt)
+            total_bytes += len(data)
             print(f"seq={seq} from={addr[0]} reply={data.decode()} RTT={rtt:.2f} ms")
         except socket.timeout:
             print(f"seq={seq} timeout")
@@ -105,7 +110,11 @@ def udp_ping(count=10):
     client.close()
 
     loss = (sent - received) / sent * 100
-    avg = sum(rtts) / len(rtts) if rtts else 0
+    duration = time.time() - test_start
+    rtt_min = min(rtts) if rtts else 0
+    rtt_avg = sum(rtts) / len(rtts) if rtts else 0
+    rtt_max = max(rtts) if rtts else 0
+    throughput = total_bytes / duration if duration > 0 else 0
     jitter = 0
     if len(rtts) > 1:
         selisih = [abs(rtts[i] - rtts[i - 1]) for i in range(1, len(rtts))]
@@ -113,7 +122,8 @@ def udp_ping(count=10):
 
     print("\nUDP QoS")
     print(f"Sent={sent} Received={received} Loss={loss:.1f}%")
-    print(f"RTT avg={avg:.2f} ms Jitter={jitter:.2f} ms")
+    print(f"RTT min={rtt_min:.2f} ms avg={rtt_avg:.2f} ms max={rtt_max:.2f} ms")
+    print(f"Jitter={jitter:.2f} ms Throughput={throughput:.2f} B/s")
 
 
 def menu():

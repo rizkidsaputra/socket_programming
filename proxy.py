@@ -3,6 +3,7 @@ PROXY SERVER
 - TCP 8080: menerima request dari client
 - Forward ke web server TCP 8000
 - Cache response GET 200 OK selama CACHE_TTL detik
+- UDP 9001: meneruskan ping QoS dari client ke web server UDP 9000
 """
 
 import socket
@@ -13,8 +14,10 @@ from datetime import datetime, timezone
 
 HOST = "0.0.0.0"
 PROXY_PORT = 8080
-WEB_HOST = "127.0.0.1"
+PROXY_UDP_PORT = 9001
+WEB_HOST = "172.20.10.10"
 WEB_PORT = 8000
+WEB_UDP_PORT = 9000
 BUFFER = 4096
 TIMEOUT = 10
 CACHE_TTL = 60
@@ -130,7 +133,40 @@ def handle_client(conn, addr):
         conn.close()
 
 
+def udp_proxy():
+    # Proxy UDP hanya bertugas sebagai relay:
+    # Client -> Proxy -> Web Server -> Proxy -> Client.
+    # Tidak ada cache untuk UDP karena UDP dipakai untuk pengukuran QoS.
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind((HOST, PROXY_UDP_PORT))
+    print(f"[UDP PROXY] aktif di {HOST}:{PROXY_UDP_PORT}")
+    print(f"[UDP PROXY] forward ke {WEB_HOST}:{WEB_UDP_PORT}")
+
+    while True:
+        data, client_addr = server.recvfrom(BUFFER)
+        print(f"[UDP PROXY] dari client {client_addr}: {data.decode(errors='ignore')}")
+
+        web = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            web.settimeout(2)
+
+            # Teruskan paket ping dari client ke web server.
+            web.sendto(data, (WEB_HOST, WEB_UDP_PORT))
+
+            # Terima echo dari web server, lalu kirim balik ke client.
+            reply, web_addr = web.recvfrom(BUFFER)
+            server.sendto(reply, client_addr)
+            print(f"[UDP PROXY] echo dari web server {web_addr}, dikirim balik ke client")
+
+        except socket.timeout:
+            print("[UDP PROXY] timeout menunggu balasan web server")
+        finally:
+            web.close()
+
+
 def main():
+    threading.Thread(target=udp_proxy, daemon=True).start()
+
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PROXY_PORT))

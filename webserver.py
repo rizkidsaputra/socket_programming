@@ -1,6 +1,6 @@
 """
 WEB SERVER
-- TCP 8000: melayani file HTML dari folder www
+- TCP 8000: melayani file HTML dari folder HTML
 - UDP 9000: echo untuk uji QoS
 """
 
@@ -13,9 +13,9 @@ from pathlib import Path
 
 HOST = "0.0.0.0"
 TCP_PORT = 8000
-UDP_PORT = 9000
+WEB_UDP_PORT = 9000
 BUFFER = 4096
-WEB_ROOT = Path(__file__).parent / "www"
+WEB_ROOT = Path(__file__).parent / "HTML"
 
 
 def make_response(status, body, content_type="text/html"):
@@ -32,6 +32,14 @@ def make_response(status, body, content_type="text/html"):
         "\r\n"
     )
     return header.encode() + body
+
+
+def error_page(status):
+    code = status.split()[0]
+    file_path = WEB_ROOT / "status" / f"{code}.html"
+    if file_path.exists():
+        return file_path.read_bytes()
+    return f"<h1>{status}</h1>".encode()
 
 
 def read_request(conn):
@@ -61,16 +69,17 @@ def handle_tcp(conn, addr):
 
         if path == "/":
             path = "/index.html"
+        path = path.split("?", 1)[0]
 
         file_path = (WEB_ROOT / path.lstrip("/")).resolve()
 
-        # Cegah akses file di luar folder www
+        # Cegah akses file di luar folder HTML
         if WEB_ROOT.resolve() not in file_path.parents and file_path != WEB_ROOT.resolve():
             conn.sendall(make_response("403 Forbidden", "<h1>403 Forbidden</h1>"))
             return
 
         if not file_path.exists():
-            conn.sendall(make_response("404 Not Found", "<h1>404 Not Found</h1>"))
+            conn.sendall(make_response("404 Not Found", error_page("404 Not Found")))
             return
 
         body = file_path.read_bytes()
@@ -79,7 +88,7 @@ def handle_tcp(conn, addr):
 
     except Exception as error:
         print("[TCP ERROR]", error)
-        conn.sendall(make_response("500 Internal Server Error", "<h1>500 Internal Server Error</h1>"))
+        conn.sendall(make_response("500 Internal Server Error", error_page("500 Internal Server Error")))
     finally:
         conn.close()
 
@@ -97,9 +106,11 @@ def tcp_server():
 
 
 def udp_server():
+    # Web server menerima UDP dari proxy dan mengirim isi paket yang sama.
+    # Echo ini dipakai client untuk menghitung RTT, packet loss, dan jitter.
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind((HOST, UDP_PORT))
-    print(f"[UDP] Echo server aktif di {HOST}:{UDP_PORT}")
+    server.bind((HOST, WEB_UDP_PORT))
+    print(f"[UDP] Echo server aktif di {HOST}:{WEB_UDP_PORT}")
 
     while True:
         data, addr = server.recvfrom(BUFFER)
